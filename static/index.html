@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Погодная станция</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --text:#1c2733; --muted:#6b7a89; --ok:#2e9e5b; --bad:#d64545; --accent:#2f6fed; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12171d; --card:#1b232c; --text:#e8eef4; --muted:#8a9aab; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:720px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:1.4rem; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:.9rem; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; border:2px solid transparent; }
+  .card .label { color:var(--muted); font-size:.85rem; }
+  .card .value { font-size:2.4rem; font-weight:600; margin-top:4px; }
+  .card .range { color:var(--muted); font-size:.8rem; margin-top:4px; }
+  .card.bad { border-color:var(--bad); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:16px 0; }
+  select, button { font:inherit; padding:10px 14px; border-radius:10px; border:1px solid var(--muted); background:var(--card); color:var(--text); }
+  button { cursor:pointer; background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.off { background:var(--card); color:var(--text); border-color:var(--muted); }
+  #status { font-size:.9rem; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--muted); margin-right:6px; }
+  .dot.on { background:var(--ok); }
+  #alerts { background:var(--bad); color:#fff; border-radius:14px; padding:14px 16px; margin-bottom:12px; display:none; }
+  #alerts.show { display:block; }
+  #alerts div { margin:2px 0; }
+  canvas { width:100%; height:200px; background:var(--card); border-radius:14px; margin-top:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Домашняя погодная станция</h1>
+  <div class="sub" id="status"><span class="dot" id="dot"></span><span id="statusText">Подключение…</span></div>
+
+  <div id="alerts"></div>
+
+  <div class="grid">
+    <div class="card" id="cardT"><div class="label">Температура</div><div class="value" id="temp">—</div><div class="range" id="rangeT"></div></div>
+    <div class="card" id="cardH"><div class="label">Влажность</div><div class="value" id="hum">—</div><div class="range" id="rangeH"></div></div>
+    <div class="card"><div class="label">Давление</div><div class="value" id="pres">—</div><div class="range">мм рт. ст.</div></div>
+  </div>
+
+  <div class="row">
+    <label for="mode">Тип помещения:</label>
+    <select id="mode"></select>
+    <button id="soundBtn" class="off">🔔 Включить звук</button>
+  </div>
+
+  <canvas id="chart" width="720" height="200"></canvas>
+</main>
+
+<script>
+let soundOn = false;
+let audioCtx = null;
+let lastBeep = 0;
+
+// Браузер не даёт играть звук, пока пользователь не нажмёт кнопку — поэтому кнопка "Включить звук"
+document.getElementById('soundBtn').onclick = () => {
+  soundOn = !soundOn;
+  const b = document.getElementById('soundBtn');
+  if (soundOn) {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume();
+    beep();                       // короткая проверка звука
+    b.textContent = '🔔 Звук включён';
+    b.classList.remove('off');
+  } else {
+    b.textContent = '🔕 Звук выключен';
+    b.classList.add('off');
+  }
+};
+
+function beep() {
+  if (!audioCtx) return;
+  for (let i = 0; i < 3; i++) {
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = 880;
+    g.gain.value = 0.15;
+    o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + i * 0.35;
+    o.start(t); o.stop(t + 0.2);
+  }
+}
+
+document.getElementById('mode').onchange = async (e) => {
+  await fetch('/api/mode', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({mode: e.target.value})
+  });
+  update();
+};
+
+async function update() {
+  try {
+    const d = await (await fetch('/api/latest')).json();
+
+    // выбор помещения (заполняем один раз)
+    const sel = document.getElementById('mode');
+    if (!sel.options.length) {
+      for (const [k, v] of Object.entries(d.modes)) sel.add(new Option(v, k));
+    }
+    sel.value = d.mode;
+
+    document.getElementById('temp').textContent = d.temp == null ? '—' : d.temp.toFixed(1) + ' °C';
+    document.getElementById('hum').textContent  = d.hum  == null ? '—' : d.hum.toFixed(0) + ' %';
+    document.getElementById('pres').textContent = d.pressure == null ? '—' : (d.pressure).toFixed(0);
+    const th = d.thresholds;
+    document.getElementById('rangeT').textContent = `норма: ${th.t_min}…${th.t_max} °C`;
+    document.getElementById('rangeH').textContent = `норма: ${th.h_min}…${th.h_max} %`;
+
+    const box = document.getElementById('alerts');
+    box.innerHTML = d.alerts.map(a => `<div>⚠️ ${a}</div>`).join('');
+    box.classList.toggle('show', d.alarm);
+    document.getElementById('cardT').classList.toggle('bad', d.temp != null && (d.temp < th.t_min || d.temp > th.t_max));
+    document.getElementById('cardH').classList.toggle('bad', d.hum  != null && (d.hum  < th.h_min || d.hum  > th.h_max));
+
+    document.getElementById('dot').classList.toggle('on', d.online);
+    document.getElementById('statusText').textContent = d.age == null
+      ? 'Станция ещё не присылала данные'
+      : (d.online ? `Станция на связи · данные ${d.age} с назад` : `Станция не отвечает · последние данные ${d.age} с назад`);
+
+    // звук при тревоге — не чаще, чем раз в 10 секунд
+    if (d.alarm && soundOn && Date.now() - lastBeep > 10000) {
+      beep(); lastBeep = Date.now();
+    }
+  } catch (e) {
+    document.getElementById('statusText').textContent = 'Нет связи с сервером';
+    document.getElementById('dot').classList.remove('on');
+  }
+}
+
+async function drawChart() {
+  const h = await (await fetch('/api/history')).json();
+  const c = document.getElementById('chart');
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (h.length < 2) return;
+  const style = getComputedStyle(document.body);
+  const line = (key, color, min, max) => {
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2;
+    h.forEach((p, i) => {
+      const x = 10 + i * (c.width - 20) / (h.length - 1);
+      const y = c.height - 10 - (p[key] - min) / (max - min) * (c.height - 20);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  };
+  const ts = h.map(p => p.temp), hs = h.map(p => p.hum);
+  line('temp', '#e8743b', Math.min(...ts) - 1, Math.max(...ts) + 1);
+  line('hum',  '#2f6fed', Math.min(...hs) - 1, Math.max(...hs) + 1);
+  ctx.fillStyle = style.color; ctx.font = '12px sans-serif';
+  ctx.fillText('оранжевая — температура, синяя — влажность', 12, 16);
+}
+
+update(); drawChart();
+setInterval(update, 3000);
+setInterval(drawChart, 10000);
+</script>
+</body>
+</html>
