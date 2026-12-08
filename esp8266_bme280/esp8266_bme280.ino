@@ -10,13 +10,12 @@
 #include <Adafruit_Sensor.h>
 #include <Adafruit_BME280.h>
 
-// ====== НАСТРОЙКИ — ЗАМЕНИТЕ НА СВОИ ======
-const char* WIFI_SSID = "ВАШ_WIFI";
-const char* WIFI_PASS = "ПАРОЛЬ_WIFI";
+const char* WIFI_SSID = "Cudrovo-one";
+const char* WIFI_PASS = "in97896685it0";
 // Адрес сервера. Для хостинга с https (Render и т.п.): https://ВАШ-САЙТ.onrender.com/api/data
 // Для проверки в домашней сети: http://192.168.1.50:5000/api/data (IP компьютера, где запущен server.py)
-const char* SERVER_URL = "https://ВАШ-САЙТ.onrender.com/api/data";
-const char* API_KEY    = "change-me";   // такой же, как API_KEY на сервере
+const char* SERVER_URL = "https://weather-station-server-2dlf.onrender.com/api/data";
+const char* API_KEY    = "k7Hq92xPzL4mWv8R";   // такой же, как API_KEY на сервере
 const unsigned long SEND_EVERY_MS = 10000;  // отправка раз в 10 секунд
 // ==========================================
 
