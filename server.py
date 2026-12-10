@@ -64,7 +64,8 @@ def receive_data():
     except (KeyError, ValueError, TypeError):
         return jsonify({"error": "bad data"}), 400
     state["updated"] = time.time()
-    history.append({"t": state["updated"], "temp": state["temp"], "hum": state["hum"]})
+    history.append({"t": state["updated"], "temp": state["temp"], "hum": state["hum"],
+                    "pres": state["pressure"]})
     del history[:-HISTORY_LIMIT]
     # ESP в ответ получает режим (вдруг пригодится)
     return jsonify({"ok": True, "mode": state["mode"]})
@@ -104,6 +105,10 @@ def set_mode():
 def get_history():
     return jsonify(history)
 
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
