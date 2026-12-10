@@ -127,11 +127,31 @@
           transition:transform .25s ease, box-shadow .25s ease, border-color .25s ease, background .25s ease; }
   .pill:hover { transform:translateY(-2px); box-shadow:0 8px 26px rgba(40,100,255,.35); border-color:rgba(160,200,255,.7); }
   .pill svg { width:22px; height:22px; stroke:#9a8bff; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-  .pill select { appearance:none; -webkit-appearance:none; background:transparent; border:0; color:inherit;
-                 font:inherit; font-size:1.05rem; cursor:pointer; outline:none; padding-right:6px; }
-  .pill select option { background:#0a1b42; color:#eaf2ff; }
-  .pill .chev { width:16px; height:16px; stroke:var(--muted); }
-  .pill:focus-within { border-color:var(--cyan); box-shadow:0 0 0 3px rgba(88,200,255,.25); }
+  .pill .chev { width:16px; height:16px; stroke:var(--muted); transition:transform .3s ease, stroke .3s ease; }
+  .controls { position:relative; z-index:5; }
+
+  /* свой выпадающий список */
+  .dd { position:relative; }
+  .dd-btn { min-width:210px; justify-content:flex-start; }
+  .dd-btn .chev { margin-left:auto; }
+  .dd.open .dd-btn { border-color:var(--cyan); box-shadow:0 0 0 3px rgba(88,200,255,.22), 0 8px 26px rgba(40,100,255,.3); }
+  .dd.open .chev { transform:rotate(180deg); stroke:var(--cyan); }
+  .dd-list { position:absolute; top:calc(100% + 10px); left:0; min-width:100%; margin:0; padding:6px; list-style:none;
+             border-radius:18px; background:rgba(10,30,80,.88); border:1px solid var(--glass-line);
+             backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+             box-shadow:0 18px 44px rgba(3,10,40,.65), 0 0 30px rgba(60,120,255,.22);
+             opacity:0; visibility:hidden; pointer-events:none; transform:translateY(-10px) scale(.96); transform-origin:top left;
+             transition:opacity .25s ease, transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s linear .3s; }
+  .dd.open .dd-list { opacity:1; visibility:visible; pointer-events:auto; transform:none; transition-delay:0s; }
+  .dd-list li { display:flex; align-items:center; gap:12px; padding:11px 14px; border-radius:12px; cursor:pointer;
+                font-size:1.02rem; white-space:nowrap; outline:none;
+                opacity:0; transform:translateX(-8px); transition:background .2s ease, opacity .3s ease, transform .3s ease; }
+  .dd.open .dd-list li { opacity:1; transform:none; transition-delay:calc(var(--n) * .045s + .05s), calc(var(--n) * .045s + .05s), calc(var(--n) * .045s + .05s); }
+  .dd-list li:hover, .dd-list li:focus-visible { background:rgba(88,200,255,.16); }
+  .dd-list li[aria-selected="true"] { background:rgba(79,141,255,.30); box-shadow:inset 0 0 0 1px rgba(140,190,255,.45); }
+  .dd-list li svg { width:20px; height:20px; stroke:#9a8bff; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .dd-list li .ok { margin-left:auto; stroke:var(--cyan); opacity:0; transform:scale(.5); transition:opacity .25s ease, transform .25s ease; }
+  .dd-list li[aria-selected="true"] .ok { opacity:1; transform:none; }
   button.pill { font:inherit; font-size:1.05rem; cursor:pointer; }
   button.pill.on { background:rgba(55,214,122,.18); border-color:rgba(55,214,122,.7); }
   button.pill.on svg { stroke:var(--ok); }
@@ -312,11 +332,14 @@
 
   <div class="controls">
     <span class="lbl">Тип помещения:</span>
-    <label class="pill">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
-      <select id="mode" aria-label="Тип помещения"></select>
-      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-    </label>
+    <div class="dd" id="dd">
+      <button class="pill dd-btn" id="ddBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Тип помещения">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span id="ddText">—</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <ul class="dd-list" id="ddList" role="listbox" aria-label="Тип помещения"></ul>
+    </div>
     <button class="pill" id="soundBtn" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true" id="bellIcon"><path d="M6 16v-5a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 20.5a2 2 0 0 0 4 0"/><path id="bellSlash" d="M4 4l16 16"/></svg>
       <span id="soundText">Звук выключен</span>
@@ -424,13 +447,56 @@ function beep() {
 }
 
 /* ---------- выбор типа помещения ---------- */
-$('mode').onchange = async (e) => {
+let modeList = {}, currentMode = null;
+const dd = $('dd'), ddBtn = $('ddBtn'), ddList = $('ddList');
+const ICONS = {
+  room:       '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  classroom:  '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>',
+  greenhouse: '<path d="M12 21v-9"/><path d="M12 12c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 15c0-3-2-5-6-5 0 3 2 5 6 5z"/>'
+};
+const ICON_OK = '<svg class="ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+function buildModes() {
+  ddList.replaceChildren();
+  Object.entries(modeList).forEach(([k, name], n) => {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'option'); li.tabIndex = -1; li.dataset.k = k; li.style.setProperty('--n', n);
+    li.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k] || ICONS.room}</svg><span></span>${ICON_OK}`;
+    li.querySelector('span').textContent = name;
+    li.addEventListener('click', () => chooseMode(k));
+    ddList.appendChild(li);
+  });
+}
+function markMode(k) {
+  currentMode = k;
+  $('ddText').textContent = modeList[k] || '—';
+  ddList.querySelectorAll('li').forEach(li => li.setAttribute('aria-selected', li.dataset.k === k ? 'true' : 'false'));
+}
+function openDD(focusSelected) {
+  dd.classList.add('open'); ddBtn.setAttribute('aria-expanded', 'true');
+  if (focusSelected) (ddList.querySelector('[aria-selected="true"]') || ddList.firstChild)?.focus();
+}
+function closeDD(back) {
+  dd.classList.remove('open'); ddBtn.setAttribute('aria-expanded', 'false');
+  if (back) ddBtn.focus();
+}
+async function chooseMode(k) {
+  closeDD(true); markMode(k);
   try {
     await fetch('/api/mode', { method: 'POST', headers: {'Content-Type': 'application/json'},
-                               body: JSON.stringify({mode: e.target.value}) });
+                               body: JSON.stringify({mode: k}) });
   } catch (_) {}
   update();
-};
+}
+ddBtn.addEventListener('click', () => dd.classList.contains('open') ? closeDD() : openDD(false));
+document.addEventListener('pointerdown', (e) => { if (!dd.contains(e.target)) closeDD(); });
+dd.addEventListener('keydown', (e) => {
+  const items = [...ddList.querySelectorAll('li')], i = items.indexOf(document.activeElement);
+  if (e.key === 'Escape') { closeDD(true); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); dd.classList.contains('open') ? items[(i + 1) % items.length]?.focus() : openDD(true); }
+  else if (e.key === 'ArrowUp')   { e.preventDefault(); if (dd.classList.contains('open')) items[(i - 1 + items.length) % items.length]?.focus(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { e.preventDefault(); chooseMode(items[i].dataset.k); }
+});
 
 /* ---------- плавная смена чисел ---------- */
 const shown = { temp: null, hum: null, pres: null };
@@ -470,9 +536,8 @@ async function update() {
   try {
     const d = await (await fetch('/api/latest')).json();
 
-    const sel = $('mode');
-    if (!sel.options.length) for (const [k, v] of Object.entries(d.modes)) sel.add(new Option(v, k));
-    if (document.activeElement !== sel) sel.value = d.mode;
+    if (!Object.keys(modeList).length) { modeList = d.modes; buildModes(); }
+    if (d.mode !== currentMode) markMode(d.mode);
 
     setNumber('temp', $('temp'), d.temp, 1);
     setNumber('hum',  $('hum'),  d.hum, 0);
@@ -637,7 +702,5 @@ update(); loadHistory();
 setInterval(update, 3000);
 setInterval(loadHistory, 10000);
 </script>
-</body>
-</html>
 </body>
 </html>
